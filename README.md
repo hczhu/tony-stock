@@ -8,7 +8,6 @@ This repo helps my stock investing process. It heavily depends on AI agents, Cod
   git@github.com:hczhu/Logseq-files.git     -> Logseq-files/
   https://github.com/hczhu/code_recipes     -> code_recipes/
   git@github.com:hczhu/stock-research.git   -> stock-research/
-  git@github.com:hczhu/learning-notes.git   -> learning-notes/
   ```
 - Install gws cli skills for the user (not only for the project) from https://github.com/googleworkspace/cli/tree/main/skills
 - Ask me to auth into gws
