@@ -14,7 +14,7 @@ This repo orchestrates a stock investing dashboard. Key sub-repos cloned under t
 - `smart-stock/` — the Python app that generates HTML reports; entry point is `smart-stocker.py`
 - `code_recipes/` — shared utilities and dotfiles
 - `Logseq-files/` — personal notes and trading logs
-- `stock-research/` — all stock memo files (moved from Logseq-files/pages/stock-memos/); `stock-research/tech-notes/` holds the personal technical learning notes (AI/ML, inference, semiconductors, tools) formerly in the `learning-notes` repo
+- `stock-research/` — all stock memo files (moved from Logseq-files/pages/stock-memos/); `stock-research/tech-notes/` holds personal technical learning notes (AI/ML, inference, semiconductors, tools)
 
 ## Docker image: tony-stock
 
