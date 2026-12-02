@@ -121,5 +121,6 @@ docker exec -i tony-stock python3 /opt/tony-stock/scrapers/scrape_x_posts.py \
 ```
 
 The output lands in `~/tony-stock/x-posts/` (gitignored). Flags: `--days N`
-(default 30), `--max-posts N` (default 200), `--replies`, `--retweets`,
+(default 30), `--max-posts N` (default 200), `--replies` (replies to others; your own threads are always
+kept), `--retweets`,
 `--user HANDLE`.

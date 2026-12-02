@@ -2,9 +2,9 @@
 """Scrape recent posts from an X (Twitter) profile into JSON + Markdown.
 
 Drives headless Chromium signed in with your own browser cookies and reads the
-post data X's web app loads (the GraphQL ``UserTweets`` /
-``UserTweetsAndReplies`` responses), scrolling until posts are older than the
-cutoff. Logged out, X shows only a few posts, so the cookies are required.
+post data X's web app loads (the GraphQL user-timeline responses, e.g.
+``UserOriginalsTimeline`` / ``UserRepliesTimeline``), scrolling until posts are
+older than the cutoff. Logged out, X shows only a few posts, so the cookies are required.
 
 Cookies: a JSON file with the two cookies from a logged-in x.com tab
 (DevTools > Application > Cookies > https://x.com)::
@@ -25,7 +25,8 @@ file on stdin, since ~ isn't mounted there::
 
     --days 30          only posts from the last N days (default 30)
     --max-posts 200    stop after N posts (default 200)
-    --replies          include replies (uses the "Replies" tab)
+    --replies          include replies to others (uses the "Replies" tab);
+                       replies to yourself (threads) are always kept
     --retweets         include reposts of other people's posts
 """
 import argparse
@@ -41,7 +42,6 @@ DEFAULT_UA = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/131.0 Safari/537.36"
 )
-TIMELINE_OPS = ("UserTweets", "UserTweetsAndReplies")
 # Stop scrolling after this many scrolls that load nothing new.
 IDLE_SCROLLS = 4
 
@@ -107,7 +107,12 @@ def _screen_name(result):
 def _text(result):
     legacy = result.get("legacy") or {}
     note = (((result.get("note_tweet") or {}).get("note_tweet_results") or {}).get("result") or {})
-    text = note.get("text") or legacy.get("full_text") or ""
+    text = note.get("text")
+    if not text:
+        text = legacy.get("full_text") or ""
+        # Skip the leading @mentions X prepends to replies.
+        start = (legacy.get("display_text_range") or [0])[0]
+        text = text[start:]
     urls = ((note.get("entity_set") or {}).get("urls") or []) + ((legacy.get("entities") or {}).get("urls") or [])
     for u in urls:
         if u.get("url") and u.get("expanded_url"):
@@ -172,8 +177,11 @@ def scrape(user, cookies, cutoff, max_posts, replies, timeout_s):
     def on_response(resp):
         if "/graphql/" not in resp.url:
             return
+        # Match by shape, not operation name: X renames these (UserTweets
+        # became UserOriginalsTimeline, UserTweetsAndReplies became
+        # UserRepliesTimeline).
         op = resp.url.split("/graphql/", 1)[1].split("?", 1)[0].split("/")[-1]
-        if op not in TIMELINE_OPS:
+        if not op.startswith("User"):
             return
         try:
             payload = resp.json()
@@ -237,8 +245,9 @@ def select(posts, user, cutoff, max_posts, replies, retweets):
                 continue
         elif post["author"].lower() != user.lower():
             continue  # other people's posts shown in reply threads
-        if post["is_reply"] and not replies:
-            continue
+        if post["is_reply"] and not replies and \
+                (post["in_reply_to"] or "").lower() != user.lower():
+            continue  # keep self-replies: they continue a thread
         out.append(post)
     out.sort(key=lambda p: p["created_at"], reverse=True)
     return out[:max_posts]
@@ -258,7 +267,10 @@ def to_markdown(user, posts, days):
              f"{len(posts)} posts, scraped {now}. Times are UTC.", ""]
     for p in posts:
         when = datetime.fromisoformat(p["created_at"]).strftime("%Y-%m-%d %H:%M")
-        kind = f" · repost of @{p['quoted']['author']}" if p["is_retweet"] else (f" · reply to @{p['in_reply_to']}" if p["is_reply"] else "")
+        kind = f" · repost of @{p['quoted']['author']}" if p["is_retweet"] else (
+            "" if not p["is_reply"] else
+            " · thread" if (p["in_reply_to"] or "").lower() == user.lower() else
+            f" · reply to @{p['in_reply_to']}")
         lines += [f"## {when}{kind}", "", f"[{p['url']}]({p['url']})", "", _quote_block(p["text"]), ""]
         q = p.get("quoted")
         if q and q.get("text") is not None:
