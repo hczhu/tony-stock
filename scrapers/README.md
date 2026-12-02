@@ -101,3 +101,25 @@ python3 scrape_aws_accelerator_prices.py --dry-run    # print it as CSV instead
   Zone), and priced separately (`ULTRASERVERS`). AWS hides those offerings
   from accounts without a Capacity Block limit increase
   (`CapacityBlockDescribeLimitExceeded`), so its columns stay blank for now.
+
+## scrape_x_posts.py
+
+Saves recent posts from an X profile (default `@hzhu_`) as
+`<user>-posts.json` and `<user>-posts.md` (newest first, times in UTC). Logged
+out, X shows only a handful of posts, so it signs in with your own browser
+cookies and reads the post data X's web app loads, scrolling back until it
+passes the cutoff.
+
+Cookies live in `~/.x_cookies.json` (mode 600, outside the repo): paste
+`auth_token` and `ct0` from a logged-in x.com tab (DevTools > Application >
+Cookies > https://x.com). They expire every few weeks; the script says so when
+they do.
+
+```bash
+docker exec -i tony-stock python3 /opt/tony-stock/scrapers/scrape_x_posts.py \
+    --cookies - --out-dir /opt/tony-stock/x-posts < ~/.x_cookies.json
+```
+
+The output lands in `~/tony-stock/x-posts/` (gitignored). Flags: `--days N`
+(default 30), `--max-posts N` (default 200), `--replies`, `--retweets`,
+`--user HANDLE`.
