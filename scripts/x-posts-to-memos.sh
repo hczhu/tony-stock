@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Turn new X posts and replies into stock-research memos.
+#   1. Scrape recent posts and replies (scrapers/scrape_x_posts.py, in the
+#      tony-stock container, signed in with ~/.x_cookies.json).
+#   2. Queue the posts not yet processed, grouped by thread
+#      (scripts/x_posts_to_memos.py queue).
+#   3. A headless Claude run judges each thread and creates or extends memos,
+#      then merges them via a stock-research PR (x-posts-to-memos.prompt.md).
+#   4. Mark the handled posts as processed (x_posts_to_memos.py record).
+# Usage: x-posts-to-memos.sh [DAYS]   (default 7: how far back to scrape)
+# Installed as a daily cron job (see `crontab -l`). Logs to
+# ~/.cron-logs/x-posts-to-memos.log.
+set -u
+
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+DAYS="${1:-7}"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+REPO="$(dirname "$HERE")"
+LOG="$HOME/.cron-logs/x-posts-to-memos.log"
+mkdir -p "$(dirname "$LOG")"
+
+if [ -f "$LOG" ] && [ "$(stat -c%s "$LOG" 2>/dev/null || echo 0)" -gt 1048576 ]; then
+  mv -f "$LOG" "$LOG.1"
+fi
+
+# Long-lived token from `claude setup-token` (see sync-ib-trades.sh).
+TOKEN_FILE="$HOME/.config/claude/cron-oauth-token"
+if [ -r "$TOKEN_FILE" ]; then
+  export CLAUDE_CODE_OAUTH_TOKEN="$(cat "$TOKEN_FILE")"
+fi
+
+run() {
+  echo "===== $(date '+%Y-%m-%d %H:%M:%S %Z') (last $DAYS days) ====="
+  cd "$REPO" || return 1
+
+  docker exec -i tony-stock python3 /opt/tony-stock/scrapers/scrape_x_posts.py \
+      --cookies - --out-dir /opt/tony-stock/x-posts --replies --days "$DAYS" \
+      < "$HOME/.x_cookies.json" || { echo "scrape failed"; return 1; }
+
+  python3 "$HERE/x_posts_to_memos.py" queue
+  case $? in
+    0) ;;
+    3) return 0 ;;  # nothing new
+    *) echo "queue failed"; return 1 ;;
+  esac
+
+  (cd stock-research && git checkout -q main && git pull -q) \
+      || { echo "stock-research is not on a clean main; skipping"; return 1; }
+
+  claude -p "$(cat "$HERE/x-posts-to-memos.prompt.md")" \
+    --model claude-opus-5-5 \
+    --effort high \
+    --dangerously-skip-permissions \
+    </dev/null
+
+  python3 "$HERE/x_posts_to_memos.py" record
+}
+
+# One run at a time (a manual run can overlap the cron).
+exec 9>"$HOME/.cron-logs/x-posts-to-memos.lock"
+flock -n 9 || { echo "another run is in progress" >>"$LOG"; exit 0; }
+{ run; echo; } >>"$LOG" 2>&1

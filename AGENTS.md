@@ -127,6 +127,19 @@ When filling in or editing numbers in the spreadsheet:
    guidance range midpoint, a disclosed mix percentage, or a partial-period
    figure), estimate it, and tell the user which cells are estimates.
 
+## X posts → stock memos
+
+`scripts/x-posts-to-memos.sh [DAYS]` (host crontab, daily 9pm PT, default
+last 7 days) scrapes the user's X posts and replies
+(`scrapers/scrape_x_posts.py --replies`, in the container, signed in with
+`~/.x_cookies.json`), queues the ones not yet processed by thread
+(`scripts/x_posts_to_memos.py queue`), and runs headless Claude
+(`scripts/x-posts-to-memos.prompt.md`) to create or extend stock-research
+memos for the meaningful ones and merge them via a PR. Processed posts are
+tracked in `~/.local/state/x-posts/processed.json`; a post stays queued until a
+run records it. Log: `~/.cron-logs/x-posts-to-memos.log`. When the log says the
+cookies expired, re-paste `auth_token` and `ct0` into `~/.x_cookies.json`.
+
 ## Updating the web server after a smart-stock code change
 
 After merging a PR in smart-stock, run inside the container to refresh immediately:
