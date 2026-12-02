@@ -581,7 +581,7 @@ def write_sheet(day, summary, credential_path, reset=False):
     ws.batch_format([
         {"range": f"A{row}", "format": {"numberFormat": {"type": "DATE", "pattern": "yyyy-mm-dd"}}},
         {"range": f"B{row}:{last}{row}",
-         "format": {"numberFormat": {"type": "NUMBER", "pattern": "0.00##"}}},
+         "format": {"numberFormat": {"type": "CURRENCY", "pattern": '"$"#,##0.00'}}},
     ])
 
 
