@@ -4,7 +4,9 @@
     queue   Compare the latest scrape (x-posts/<user>-posts.json) with the
             processed-posts state and write x-posts/queue.json: the new posts
             grouped by thread, with the thread's earlier posts and any memos
-            that already link to it. Exits 3 when nothing is new.
+            that already link to it. A post whose own link already appears in
+            a memo counts as done ("already-in-memo") and is not queued.
+            Exits 3 when nothing is new.
     record  Read x-posts/results.json (written by the memo-writing Claude run)
             and mark the queued posts it handled as processed. Posts it did not
             report, or reported as "error", stay queued for the next run.
@@ -43,27 +45,39 @@ def save_state(state):
     tmp.replace(STATE)
 
 
-def memos_linking(ids):
-    """Repo-relative paths of research files that mention any of the status ids."""
-    if not ids:
-        return []
-    pattern = re.compile(r"/status/(%s)\b" % "|".join(map(re.escape, ids)))
-    hits = []
+def linked_status_ids():
+    """Map each X status id linked from a research file to those files
+    (repo-relative paths)."""
+    pattern = re.compile(r"/status/(\d+)")
+    links = {}
     for d in MEMO_DIRS:
         for path in sorted((RESEARCH / d).rglob("*.md")):
             if path.name.endswith(" 2.md"):
                 continue
             try:
-                if pattern.search(path.read_text(errors="ignore")):
-                    hits.append(str(path.relative_to(RESEARCH)))
+                text = path.read_text(errors="ignore")
             except OSError:
-                pass
-    return hits
+                continue
+            rel = str(path.relative_to(RESEARCH))
+            for sid in set(pattern.findall(text)):
+                links.setdefault(sid, []).append(rel)
+    return links
 
 
 def cmd_queue(args):
     posts = json.loads((POSTS_DIR / f"{args.user}-posts.json").read_text())
     state = load_state()
+    links = linked_status_ids()
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    already = 0
+    for p in posts:
+        if p["id"] not in state and p["id"] in links:
+            state[p["id"]] = {"action": "already-in-memo", "memo": links[p["id"]][0],
+                              "reason": "post link already in a memo", "at": now}
+            already += 1
+    if already:
+        save_state(state)
+        print(f"{already} posts already have a memo; marked done", file=sys.stderr)
     threads = {}
     for p in posts:
         threads.setdefault(p["conversation_id"], []).append(p)
@@ -83,7 +97,7 @@ def cmd_queue(args):
             "thread_url": root["url"] if root else f"https://x.com/i/status/{conv_id}",
             "root": root,
             "posts": [dict(p, is_new=p["id"] not in state) for p in items],
-            "existing_memos": memos_linking(sorted(ids)),
+            "existing_memos": sorted({m for i in ids for m in links.get(i, [])}),
         })
     queue.sort(key=lambda t: t["posts"][0]["created_at"])
 
