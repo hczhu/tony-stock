@@ -15,6 +15,7 @@ skills-lock.json
 
 # Misc
 tmp-files/
+x-posts/
 .claude/
 
 # Python bytecode
