@@ -124,3 +124,9 @@ The output lands in `~/tony-stock/x-posts/` (gitignored). Flags: `--days N`
 (default 30), `--max-posts N` (default 200), `--replies` (replies to others; your own threads are always
 kept), `--retweets`,
 `--user HANDLE`.
+
+`--replies` scrapes both the Posts and Replies tabs (the Replies tab lacks
+top-level posts). Each post records its thread (`conversation_id`) and, when
+loaded, the post it answers (`parent`) and the thread's first post (`root`).
+`scripts/x-posts-to-memos.sh` builds on this to write stock memos (see
+AGENTS.md).

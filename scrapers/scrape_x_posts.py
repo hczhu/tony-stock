@@ -25,7 +25,7 @@ file on stdin, since ~ isn't mounted there::
 
     --days 30          only posts from the last N days (default 30)
     --max-posts 200    stop after N posts (default 200)
-    --replies          include replies to others (uses the "Replies" tab);
+    --replies          include replies to others (also scrapes the "Replies" tab);
                        replies to yourself (threads) are always kept
     --retweets         include reposts of other people's posts
 """
@@ -139,6 +139,9 @@ def parse_tweet(result, entry_id=""):
         "text": _text(result),
         "is_reply": bool(legacy.get("in_reply_to_status_id_str")),
         "in_reply_to": legacy.get("in_reply_to_screen_name"),
+        "in_reply_to_id": legacy.get("in_reply_to_status_id_str"),
+        # Id of the thread's first post (same as "id" for a top-level post).
+        "conversation_id": legacy.get("conversation_id_str") or result["rest_id"],
         "is_retweet": False,
         "pinned": "pin" in entry_id.lower(),
         "likes": legacy.get("favorite_count"),
@@ -169,10 +172,13 @@ def parse_tweet(result, entry_id=""):
 # --------------------------------------------------------------------------- #
 
 def scrape(user, cookies, cutoff, max_posts, replies, timeout_s):
+    """Return every post the timeline loaded, including other people's posts
+    shown as thread context."""
     from playwright.sync_api import sync_playwright
 
     posts = {}
     oldest = [None]
+    own = [0]
 
     def on_response(resp):
         if "/graphql/" not in resp.url:
@@ -191,9 +197,15 @@ def scrape(user, cookies, cutoff, max_posts, replies, timeout_s):
             post = parse_tweet(result, entry_id)
             if not post:
                 continue
-            posts.setdefault(post["id"], post)
-            if not post["pinned"] and (oldest[0] is None or post["created_at"] < oldest[0]):
-                oldest[0] = post["created_at"]
+            if post["id"] in posts:
+                continue
+            posts[post["id"]] = post
+            # Only the user's own posts drive the cutoff: a reply today can
+            # sit under someone else's weeks-old post.
+            if post["author"].lower() == user.lower() and not post["pinned"]:
+                own[0] += 1
+                if oldest[0] is None or post["created_at"] < oldest[0]:
+                    oldest[0] = post["created_at"]
 
     with sync_playwright() as p:
         # Full Chromium in new-headless mode with the automation flag hidden;
@@ -211,26 +223,33 @@ def scrape(user, cookies, cutoff, max_posts, replies, timeout_s):
         page = context.new_page()
         page.on("response", on_response)
 
-        url = f"https://x.com/{user}" + ("/with_replies" if replies else "")
-        page.goto(url, wait_until="domcontentloaded", timeout=timeout_s * 1000)
-        page.wait_for_timeout(6000)
-        if "/login" in page.url or "/i/flow/login" in page.url:
-            browser.close()
-            sys.exit("X redirected to the login page: the cookies have expired or "
-                     "are wrong. Paste fresh auth_token and ct0 values.")
-        if not posts:
-            browser.close()
-            sys.exit("no timeline data loaded. The cookies may have expired, or X "
-                     "changed its page; try fresh cookies first.")
+        # The posts tab holds top-level posts and self-threads; the replies
+        # tab holds replies (with the posts they answer) but not the
+        # top-level posts, so --replies scrapes both.
+        tabs = [""] + (["/with_replies"] if replies else [])
+        for tab in tabs:
+            oldest[0], own[0] = None, 0
+            before = len(posts)
+            page.goto(f"https://x.com/{user}{tab}", wait_until="domcontentloaded",
+                      timeout=timeout_s * 1000)
+            page.wait_for_timeout(6000)
+            if "/login" in page.url or "/i/flow/login" in page.url:
+                browser.close()
+                sys.exit("X redirected to the login page: the cookies have expired or "
+                         "are wrong. Paste fresh auth_token and ct0 values.")
+            if len(posts) == before and not tab:
+                browser.close()
+                sys.exit("no timeline data loaded. The cookies may have expired, or X "
+                         "changed its page; try fresh cookies first.")
 
-        idle = 0
-        while idle < IDLE_SCROLLS:
-            count = len(posts)
-            if len(posts) >= max_posts or (oldest[0] and oldest[0] < cutoff.isoformat()):
-                break
-            page.mouse.wheel(0, 5000)
-            page.wait_for_timeout(2500)
-            idle = idle + 1 if len(posts) == count else 0
+            idle = 0
+            while idle < IDLE_SCROLLS:
+                count = len(posts)
+                if own[0] >= max_posts or (oldest[0] and oldest[0] < cutoff.isoformat()):
+                    break
+                page.mouse.wheel(0, 5000)
+                page.wait_for_timeout(2500)
+                idle = idle + 1 if len(posts) == count else 0
         browser.close()
     return list(posts.values())
 
@@ -253,6 +272,22 @@ def select(posts, user, cutoff, max_posts, replies, retweets):
     return out[:max_posts]
 
 
+def add_thread_context(posts, loaded):
+    """Attach the post each reply answers ("parent") and the thread's first
+    post ("root") when the timeline loaded them, so a reader sees what a reply
+    was about."""
+    by_id = {p["id"]: p for p in loaded}
+
+    def brief(p):
+        return {k: p[k] for k in ("id", "url", "author", "created_at", "text")} if p else None
+
+    for post in posts:
+        post["parent"] = brief(by_id.get(post.get("in_reply_to_id")))
+        root = by_id.get(post["conversation_id"])
+        post["root"] = brief(root) if root and root["id"] != post["id"] else None
+    return posts
+
+
 # --------------------------------------------------------------------------- #
 # Output
 # --------------------------------------------------------------------------- #
@@ -271,7 +306,12 @@ def to_markdown(user, posts, days):
             "" if not p["is_reply"] else
             " · thread" if (p["in_reply_to"] or "").lower() == user.lower() else
             f" · reply to @{p['in_reply_to']}")
-        lines += [f"## {when}{kind}", "", f"[{p['url']}]({p['url']})", "", _quote_block(p["text"]), ""]
+        lines += [f"## {when}{kind}", "", f"[{p['url']}]({p['url']})", ""]
+        parent = p.get("parent")
+        if parent and parent["author"].lower() != user.lower():
+            lines += [f"Replying to @{parent['author']} ([link]({parent['url']})):", "",
+                      _quote_block(parent["text"]), "", "Reply:", ""]
+        lines += [_quote_block(p["text"]), ""]
         q = p.get("quoted")
         if q and q.get("text") is not None:
             lines += [f"Quoting @{q['author']} ([link]({q['url']})):", "",
@@ -313,6 +353,7 @@ def main():
     cutoff = datetime.now(timezone.utc) - timedelta(days=args.days)
     raw = scrape(args.user, cookies, cutoff, args.max_posts, args.replies, args.timeout)
     posts = select(raw, args.user, cutoff, args.max_posts, args.replies, args.retweets)
+    add_thread_context(posts, raw)
 
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
