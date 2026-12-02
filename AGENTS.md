@@ -135,9 +135,10 @@ last 7 days) scrapes the user's X posts and replies
 `~/.x_cookies.json`), queues the ones not yet processed by thread
 (`scripts/x_posts_to_memos.py queue`), and runs headless Claude
 (`scripts/x-posts-to-memos.prompt.md`) to create or extend stock-research
-memos for the meaningful ones and merge them via a PR. Processed posts are
-tracked in `~/.local/state/x-posts/processed.json`; a post stays queued until a
-run records it. Log: `~/.cron-logs/x-posts-to-memos.log`. When the log says the
+memos for the meaningful ones and merge them via a PR. Each run scrapes the
+past 7 days. Posts whose link already appears in a memo are skipped. Processed
+posts are tracked in `~/.local/state/x-posts/processed.json`; a post stays
+queued until a run records it. Log: `~/.cron-logs/x-posts-to-memos.log`. When the log says the
 cookies expired, re-paste `auth_token` and `ct0` into `~/.x_cookies.json`.
 
 ## Updating the web server after a smart-stock code change
