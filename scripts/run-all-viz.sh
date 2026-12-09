@@ -10,8 +10,8 @@
 #      rental prices.
 #   2. screening_cube_viz.py, which renders every chart page (the screening
 #      tabs plus the Google, Memory, AI demand, Meta vs. Google, Digital
-#      advertising, Datadog, ServiceNow, Cloudflare, SaaS customers and Roblox
-#      pages) and the index into /var/www/smart-stocker/screening/.
+#      advertising, Datadog, ServiceNow, Atlassian, Cloudflare, SaaS customers
+#      and Roblox pages) and the index into /var/www/smart-stocker/screening/.
 #   3. (--s3) upload the pages to s3://tickertick.com/charts.
 #
 # Flags:
