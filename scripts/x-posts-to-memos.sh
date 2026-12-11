@@ -29,6 +29,17 @@ if [ -r "$TOKEN_FILE" ]; then
   export CLAUDE_CODE_OAUTH_TOKEN="$(cat "$TOKEN_FILE")"
 fi
 
+# Cron has no SSH agent, and the GitHub SSH keys need a passphrase, so git
+# reaches GitHub over HTTPS with the gh CLI's stored token instead. This is set
+# for this script only (the pull below and the Claude run's branch push); the
+# global git config and the repos' SSH remotes are unchanged.
+export GIT_CONFIG_COUNT=2
+export GIT_CONFIG_KEY_0="url.https://github.com/.insteadOf"
+export GIT_CONFIG_VALUE_0="git@github.com:"
+export GIT_CONFIG_KEY_1="credential.https://github.com.helper"
+export GIT_CONFIG_VALUE_1="!gh auth git-credential"
+export GIT_TERMINAL_PROMPT=0
+
 run() {
   echo "===== $(date '+%Y-%m-%d %H:%M:%S %Z') (last $DAYS days) ====="
   cd "$REPO" || return 1
@@ -44,8 +55,10 @@ run() {
     *) echo "queue failed"; return 1 ;;
   esac
 
-  (cd stock-research && git checkout -q main && git pull -q) \
-      || { echo "stock-research is not on a clean main; skipping"; return 1; }
+  (cd stock-research && git checkout -q main) \
+      || { echo "stock-research: cannot check out main; skipping"; return 1; }
+  (cd stock-research && git pull -q) \
+      || { echo "stock-research: git pull failed (error above); skipping"; return 1; }
 
   claude -p "$(cat "$HERE/x-posts-to-memos.prompt.md")" \
     --model claude-opus-5-5 \
