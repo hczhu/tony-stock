@@ -7,7 +7,8 @@
 # Steps:
 #   1. (--scrape) the data scrapers that feed the chart sheets: OpenRouter
 #      usage, Nanya monthly revenue, TSMC monthly revenue, AWS accelerator
-#      rental prices.
+#      rental prices, Railway usage stats (Railway runs only here; it has no
+#      cron of its own).
 #   2. screening_cube_viz.py, which renders every chart page (the screening
 #      tabs plus the Google, Memory, AI demand, Meta vs. Google, Digital
 #      advertising, Datadog, ServiceNow, Atlassian, Cloudflare, SaaS customers
@@ -47,6 +48,8 @@ if (( SCRAPE )); then
     "$PY" "$SCRAPERS/scrape_tsmc_revenue.py" --year "$(date +%Y)"
     step "AWS accelerator rental prices"
     "$PY" "$SCRAPERS/scrape_aws_accelerator_prices.py"
+    step "Railway usage stats"
+    "$PY" "$SCRAPERS/scrape_railway_stats.py"
 fi
 
 step "Chart pages + index${FETCH:+ (fetching sheets)}"
