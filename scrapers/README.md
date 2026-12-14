@@ -102,6 +102,25 @@ python3 scrape_aws_accelerator_prices.py --dry-run    # print it as CSV instead
   from accounts without a Capacity Block limit increase
   (`CapacityBlockDescribeLimitExceeded`), so its columns stay blank for now.
 
+## scrape_railway_stats.py
+
+Records Railway's public usage counters from <https://railway.com/stats> in the
+**"Railway stats" worksheet** of the "AI Demand" spreadsheet
+(`1D4T49GIdN8Ksme1NjxGVddUcH08YgqXmigzE5_ARfX0`): `Date`, `Users M`,
+`Services M` (all-time totals), `Deploys M`, `Requests B`, `Logs T` (last 30
+days). The page server-renders the numbers into its HTML, so a plain HTTP GET
+is enough. Each value is a formula over the raw count (`=5173047/10^6`).
+
+- Each run writes one row for today's UTC date: it overwrites that row if
+  present, else inserts a new row 2 (newest first), so a date never repeats.
+- It has no cron; it runs as a step of `scripts/run-all-viz.sh --scrape`.
+
+```bash
+python3 scrape_railway_stats.py              # upsert today's row
+python3 scrape_railway_stats.py --dry-run    # print the numbers only
+python3 test_scrape_railway_stats.py         # offline parser tests
+```
+
 ## scrape_x_posts.py
 
 Saves recent posts from an X profile (default `@hzhu_`) as
