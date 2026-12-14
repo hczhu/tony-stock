@@ -7,8 +7,7 @@
 # Steps:
 #   1. (--scrape) the data scrapers that feed the chart sheets: OpenRouter
 #      usage, Nanya monthly revenue, TSMC monthly revenue, AWS accelerator
-#      rental prices, Railway usage stats (Railway runs only here; it has no
-#      cron of its own).
+#      rental prices, Railway usage stats.
 #   2. screening_cube_viz.py, which renders every chart page (the screening
 #      tabs plus the Google, Memory, AI demand, Meta vs. Google, Digital
 #      advertising, Datadog, ServiceNow, Atlassian, Cloudflare, SaaS customers
