@@ -40,7 +40,7 @@ bash deploy-tony-stock.sh   # build + install systemd service + start
   staging in `/tmp` would cross a filesystem boundary (container overlay vs. host
   bind mount), making `mv` a non-atomic copy that nginx can read mid-write.
 - `screening-cube` (daily 06:00 UTC): runs `screening_cube_viz.py --fetch` to regenerate the stock-screening trend reports (see below).
-- `railway-stats` (daily 15:00 UTC): runs `scrapers/scrape_railway_stats.py`, which upserts today's row of Railway's usage counters in the "Railway stats" tab of the "AI Demand" spreadsheet.
+- `railway-stats` (daily 05:30 UTC, before the 06:00 chart render): runs `scrapers/scrape_railway_stats.py`, which upserts today's row of Railway's usage counters in the "Railway stats" tab of the "AI Demand" spreadsheet.
 
 **Nginx** listens on port 8888 (host network):
 - `http://<host>:8888/` → redirects to `portfolio.html`
