@@ -113,7 +113,8 @@ is enough. Each value is a formula over the raw count (`=5173047/10^6`).
 
 - Each run writes one row for today's UTC date: it overwrites that row if
   present, else inserts a new row 2 (newest first), so a date never repeats.
-- It has no cron; it runs as a step of `scripts/run-all-viz.sh --scrape`.
+- Runs daily at 15:00 UTC (`railway-stats` cron, log
+  `/var/log/railway-stats.log`) and as a step of `scripts/run-all-viz.sh --scrape`.
 
 ```bash
 python3 scrape_railway_stats.py              # upsert today's row

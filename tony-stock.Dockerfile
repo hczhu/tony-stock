@@ -106,6 +106,14 @@ RUN echo '0 14 * * * root HOME=/root /usr/local/bin/python3 /opt/tony-stock/scra
     > /etc/cron.d/aws-accelerator-prices \
     && chmod 0644 /etc/cron.d/aws-accelerator-prices
 
+# Daily (15:00 UTC): upsert today's row of Railway's public usage counters
+# (users, services, 30-day deploys / requests / logs from railway.com/stats) in
+# the "Railway stats" sheet of the "AI Demand" spreadsheet. Idempotent (rerunning
+# the same UTC day overwrites that day's row).
+RUN echo '0 15 * * * root HOME=/root /usr/local/bin/python3 /opt/tony-stock/scrapers/scrape_railway_stats.py >> /var/log/railway-stats.log 2>&1' \
+    > /etc/cron.d/railway-stats \
+    && chmod 0644 /etc/cron.d/railway-stats
+
 # Daily (07:30 UTC): rotate the cron logs so they don't grow unbounded
 # (smart-stocker.log in particular grows every 15 min). copytruncate keeps the
 # same inode so the append-mode cron jobs keep writing without a restart.
