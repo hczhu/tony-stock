@@ -142,6 +142,17 @@ posts are tracked in `~/.local/state/x-posts/processed.json`; a post stays
 queued until a run records it. Log: `~/.cron-logs/x-posts-to-memos.log`. When the log says the
 cookies expired, re-paste `auth_token` and `ct0` into `~/.x_cookies.json`.
 
+## Weekly portfolio email
+
+`scripts/email_portfolio.py` (host crontab, Saturdays 8am local) renders
+`http://localhost:8888/smart-stocker/portfolio.html` in the container's
+headless Chromium (the same file in `--render` mode, via `docker exec`) and
+emails it with the gws CLI to the account gws is signed in as: the page as the
+HTML body (Gmail strips its scripts and interactive charts) plus the full
+rendered page as an `.html` attachment. `--dry-run` writes the message to a
+file instead of sending; `--to` overrides the recipient. Log:
+`~/.cron-logs/email-portfolio.log`.
+
 ## Updating the web server after a smart-stock code change
 
 After merging a PR in smart-stock, run inside the container to refresh immediately:
