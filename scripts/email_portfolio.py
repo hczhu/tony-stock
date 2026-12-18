@@ -69,7 +69,7 @@ def without_scripts(html):
 def build_message(html, to, today):
     msg = email.message.EmailMessage(policy=email.policy.SMTP)
     msg["To"] = to
-    msg["Subject"] = f"Weekly portfolio page, {today}"
+    msg["Subject"] = f"Weekly portfolio snapshot - {today}"
     msg.set_content(f"The portfolio page as of {today} is attached (portfolio-{today}.html).")
     msg.add_alternative(without_scripts(html), subtype="html")
     msg.add_attachment(html.encode("utf-8"), maintype="text", subtype="html",
