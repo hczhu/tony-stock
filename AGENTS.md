@@ -41,6 +41,7 @@ bash deploy-tony-stock.sh   # build + install systemd service + start
   bind mount), making `mv` a non-atomic copy that nginx can read mid-write.
 - `screening-cube` (daily 06:00 UTC): runs `screening_cube_viz.py --fetch` to regenerate the stock-screening trend reports (see below).
 - `railway-stats` (daily 05:30 UTC, before the 06:00 chart render): runs `scrapers/scrape_railway_stats.py`, which upserts today's row of Railway's usage counters in the "Railway stats" tab of the "AI Demand" spreadsheet.
+- `email-portfolio` (Saturdays 16:00 UTC = 8am PST / 9am PDT): runs `scripts/email_portfolio.py` to email the rendered portfolio page (see "Weekly portfolio email" below).
 
 **Nginx** listens on port 8888 (host network):
 - `http://<host>:8888/` → redirects to `portfolio.html`
@@ -54,6 +55,7 @@ at runtime, so secrets never end up in an image layer:
 - `~/.smart-stocker-google-api.json` → `/root/.smart-stocker-google-api.json` (Google Sheets via gspread/oauth2client)
 - `~/.yahoo-finance.api-key.txt` → `/root/.yahoo-finance.api-key.txt` (Yahoo Finance API)
 - `~/.aws` → `/root/.aws` (AWS CLI credentials/config)
+- `~/.config/gws` → `/run/gws-config` (the gws CLI sign-in, for the weekly portfolio email). gws rewrites its token cache on every run, so `email_portfolio.py` works on a private temp copy and never writes the host's files.
 
 ## Stock trading advice
 
@@ -144,14 +146,18 @@ cookies expired, re-paste `auth_token` and `ct0` into `~/.x_cookies.json`.
 
 ## Weekly portfolio email
 
-`scripts/email_portfolio.py` (host crontab, Saturdays 8am local) renders
-`http://localhost:8888/smart-stocker/portfolio.html` in the container's
-headless Chromium (the same file in `--render` mode, via `docker exec`) and
-emails it with the gws CLI to the account gws is signed in as: the page as the
-HTML body (Gmail strips its scripts and interactive charts) plus the full
-rendered page as an `.html` attachment. `--dry-run` writes the message to a
-file instead of sending; `--to` overrides the recipient. Log:
-`~/.cron-logs/email-portfolio.log`.
+`scripts/email_portfolio.py` (container cron `email-portfolio`, Saturdays 16:00
+UTC = 8am PST / 9am PDT) renders
+`http://localhost:8888/smart-stocker/portfolio.html` in the container's headless
+Chromium and emails it with the gws CLI (installed in the image, pinned
+version) to the account gws is signed in as: the page as the HTML body (Gmail
+strips its scripts and interactive charts) plus the full rendered page as an
+`.html` attachment. `--dry-run` writes the message to a file instead of
+sending; `--to` overrides the recipient. Log: `/var/log/email-portfolio.log`
+in the container. Run it by hand with
+`docker exec tony-stock python3 /opt/tony-stock/scripts/email_portfolio.py --dry-run`.
+If gws's sign-in expires, sign in again on the host (`gws auth login`); the
+container reads the host's `~/.config/gws`.
 
 ## Updating the web server after a smart-stock code change
 
