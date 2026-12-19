@@ -17,6 +17,18 @@ RUN curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tm
     && /tmp/aws/install \
     && rm -rf /tmp/awscliv2.zip /tmp/aws
 
+# Google Workspace CLI (gws), used by scripts/email_portfolio.py to send mail.
+# Pinned release, checked against its published SHA-256. Its sign-in is not in
+# the image: run-tony-stock.sh mounts the host's ~/.config/gws read-only.
+ARG GWS_VERSION=0.22.5
+ARG GWS_SHA256=4db473dde4b1ab872e4ff35d769b0d4af1f1a6441a605e79d5cf8ada9c87e920
+RUN curl -fsSL "https://github.com/googleworkspace/cli/releases/download/v${GWS_VERSION}/google-workspace-cli-x86_64-unknown-linux-musl.tar.gz" -o /tmp/gws.tar.gz \
+    && echo "${GWS_SHA256}  /tmp/gws.tar.gz" | sha256sum -c - \
+    && mkdir /tmp/gws \
+    && tar -xzf /tmp/gws.tar.gz -C /tmp/gws \
+    && install -m 0755 /tmp/gws/gws /usr/local/bin/gws \
+    && rm -rf /tmp/gws.tar.gz /tmp/gws
+
 RUN pip install --no-cache-dir \
     jinja2 \
     python-dateutil \
@@ -114,6 +126,13 @@ RUN echo '0 14 * * * root HOME=/root /usr/local/bin/python3 /opt/tony-stock/scra
 RUN echo '30 5 * * * root HOME=/root /usr/local/bin/python3 /opt/tony-stock/scrapers/scrape_railway_stats.py >> /var/log/railway-stats.log 2>&1' \
     > /etc/cron.d/railway-stats \
     && chmod 0644 /etc/cron.d/railway-stats
+
+# Weekly (Saturdays 16:00 UTC = 8 am PST / 9 am PDT): email the rendered
+# portfolio page to the account gws is signed in as. Runs from the live-mounted
+# repo; gws reads its sign-in from the read-only /run/gws-config mount.
+RUN echo '0 16 * * 6 root HOME=/root /usr/local/bin/python3 /opt/tony-stock/scripts/email_portfolio.py >> /var/log/email-portfolio.log 2>&1' \
+    > /etc/cron.d/email-portfolio \
+    && chmod 0644 /etc/cron.d/email-portfolio
 
 # Daily (07:30 UTC): rotate the cron logs so they don't grow unbounded
 # (smart-stocker.log in particular grows every 15 min). copytruncate keeps the
