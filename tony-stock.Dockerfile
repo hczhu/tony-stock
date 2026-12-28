@@ -6,6 +6,7 @@ RUN apt-get update && apt-get install -y \
     logrotate \
     git \
     curl \
+    gh \
     unzip \
     poppler-utils \
     imagemagick \
@@ -39,9 +40,30 @@ RUN pip install --no-cache-dir \
     boto3
 
 # Headless-browser scraper (scrapers/scrape_urls.py). Installs Playwright and
-# Chromium with its system dependencies.
+# Chromium with its system dependencies. The browser goes in /opt, linked from
+# the default cache path, so users other than root can run it.
 RUN pip install --no-cache-dir playwright \
-    && playwright install --with-deps chromium
+    && PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright playwright install --with-deps chromium \
+    && mkdir -p /root/.cache \
+    && ln -s /opt/ms-playwright /root/.cache/ms-playwright
+
+# Unprivileged user for the jobs that run headless Claude Code (it refuses
+# --dangerously-skip-permissions as root). UID 1000 matches the owner of the
+# mounted repo and credentials. The directories are mount points or their
+# parents: created here so Docker does not create them owned by root.
+RUN useradd --uid 1000 --create-home --shell /bin/bash hc \
+    && install -d -o hc -g hc /home/hc/.cache /home/hc/.config /home/hc/.cron-logs \
+        /home/hc/.local /home/hc/.local/bin /home/hc/.local/share \
+        /home/hc/.local/state /home/hc/.local/state/x-posts \
+    && ln -s /opt/ms-playwright /home/hc/.cache/ms-playwright
+
+# Claude Code, pinned. Its sign-in is not in the image: run-tony-stock.sh mounts
+# the long-lived token (~/.config/claude/cron-oauth-token) read-only.
+ARG CLAUDE_VERSION=2.1.358
+USER hc
+RUN curl -fsSL https://claude.ai/install.sh | HOME=/home/hc bash -s "${CLAUDE_VERSION}" \
+    && HOME=/home/hc /home/hc/.local/bin/claude --version
+USER root
 
 RUN mkdir -p /opt/smart-stock /var/www/smart-stocker
 
@@ -133,6 +155,21 @@ RUN echo '30 5 * * * root HOME=/root /usr/local/bin/python3 /opt/tony-stock/scra
 RUN echo '0 16 * * 6 root HOME=/root /usr/local/bin/python3 /opt/tony-stock/scripts/email_portfolio.py >> /var/log/email-portfolio.log 2>&1' \
     > /etc/cron.d/email-portfolio \
     && chmod 0644 /etc/cron.d/email-portfolio
+
+# Headless Claude jobs, run as hc from the live-mounted repo at the path they
+# use on the host. Both are scheduled in Pacific time, but cron runs in UTC, so
+# each has two UTC slots (PDT and PST) and the date test lets only one through.
+# They log to the mounted ~/.cron-logs, not /var/log.
+#
+# Weekdays 4 pm Pacific: IBKR Daily Trade Report emails -> trading spreadsheet.
+RUN echo '0 0,23 * * * hc [ "$(TZ=America/Los_Angeles date +\%H)" = 16 ] && [ "$(TZ=America/Los_Angeles date +\%u)" -le 5 ] && /home/hc/tony-stock/scripts/sync-ib-trades.sh' \
+    > /etc/cron.d/sync-ib-trades \
+    && chmod 0644 /etc/cron.d/sync-ib-trades
+
+# Daily 9 pm Pacific: X posts and replies -> stock-research memos.
+RUN echo '0 4,5 * * * hc [ "$(TZ=America/Los_Angeles date +\%H)" = 21 ] && /home/hc/tony-stock/scripts/x-posts-to-memos.sh 7' \
+    > /etc/cron.d/x-posts-to-memos \
+    && chmod 0644 /etc/cron.d/x-posts-to-memos
 
 # Daily (07:30 UTC): rotate the cron logs so they don't grow unbounded
 # (smart-stocker.log in particular grows every 15 min). copytruncate keeps the

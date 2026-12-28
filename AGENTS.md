@@ -42,6 +42,15 @@ bash deploy-tony-stock.sh   # build + install systemd service + start
 - `screening-cube` (daily 06:00 UTC): runs `screening_cube_viz.py --fetch` to regenerate the stock-screening trend reports (see below).
 - `railway-stats` (daily 05:30 UTC, before the 06:00 chart render): runs `scrapers/scrape_railway_stats.py`, which upserts today's row of Railway's usage counters in the "Railway stats" tab of the "AI Demand" spreadsheet.
 - `email-portfolio` (Saturdays 16:00 UTC = 8am PST / 9am PDT): runs `scripts/email_portfolio.py` to email the rendered portfolio page (see "Weekly portfolio email" below).
+- `sync-ib-trades` (weekdays 4pm Pacific): headless Claude adds trades from IBKR's Daily Trade Report emails to the trading spreadsheet (`scripts/sync-ib-trades.sh`). Log: `~/.cron-logs/sync-ib-trades.log`.
+- `x-posts-to-memos` (daily 9pm Pacific): headless Claude turns X posts into memos (see "X posts → stock memos" below).
+
+The two headless Claude jobs run as user `hc` (UID 1000), because Claude Code
+refuses `--dangerously-skip-permissions` as root. They sign in with the
+long-lived token from `claude setup-token`, not `~/.claude`, and see the repo at
+`/home/hc/tony-stock`. The Claude version is pinned in `tony-stock.Dockerfile`
+(`CLAUDE_VERSION`). Each has two UTC cron slots and a Pacific-time test, so
+daylight saving needs no change.
 
 **Nginx** listens on port 8888 (host network):
 - `http://<host>:8888/` → redirects to `portfolio.html`
@@ -55,7 +64,20 @@ at runtime, so secrets never end up in an image layer:
 - `~/.smart-stocker-google-api.json` → `/root/.smart-stocker-google-api.json` (Google Sheets via gspread/oauth2client)
 - `~/.yahoo-finance.api-key.txt` → `/root/.yahoo-finance.api-key.txt` (Yahoo Finance API)
 - `~/.aws` → `/root/.aws` (AWS CLI credentials/config)
-- `~/.config/gws` → `/run/gws-config` (the gws CLI sign-in, for the weekly portfolio email). gws rewrites its token cache on every run, so `email_portfolio.py` works on a private temp copy and never writes the host's files.
+- `~/.config/gws` → `/run/gws-config` (the gws CLI sign-in, for the weekly portfolio email and the trade sync). gws rewrites its token cache on every run, so each job works on a private temp copy and never writes the host's files.
+- For the headless Claude jobs, under `/home/hc/`: `~/.config/claude` (`cron-oauth-token`), `~/.config/gh` (GitHub sign-in), `~/.gitconfig` (commit identity) and `~/.x_cookies.json` (X sign-in).
+
+`~/.cron-logs` and `~/.local/state/x-posts` (the list of processed X posts) are
+mounted writable. Single-file mounts such as `~/.x_cookies.json` can go stale
+when an editor replaces the file; run `docker restart tony-stock` after changing one.
+
+### Moving to another host
+
+1. On the old host, stop the container (`sudo systemctl disable --now tony-stock`) so the jobs don't run twice.
+2. Clone this repo and the sub-repos under it, owned by a user with UID 1000.
+3. Copy to that user's home, keeping mode 600: `~/.smart-stocker-google-api.json`, `~/.yahoo-finance.api-key.txt`, `~/.aws`, `~/.config/gws`, `~/.config/gh`, `~/.config/claude/cron-oauth-token`, `~/.gitconfig`, `~/.x_cookies.json`. Also copy `~/.local/state/x-posts`. `run-tony-stock.sh` stops if a credential is missing.
+4. If the user or path differs, update `ExecStart` in `tony-stock.service`; also check that absolute symlinks in `~/.aws` still resolve.
+5. Run `bash deploy-tony-stock.sh`.
 
 ## Stock trading advice
 
@@ -132,9 +154,9 @@ When filling in or editing numbers in the spreadsheet:
 
 ## X posts → stock memos
 
-`scripts/x-posts-to-memos.sh [DAYS]` (host crontab, daily 9pm PT, default
+`scripts/x-posts-to-memos.sh [DAYS]` (container cron, daily 9pm PT, default
 last 7 days) scrapes the user's X posts and replies
-(`scrapers/scrape_x_posts.py --replies`, in the container, signed in with
+(`scrapers/scrape_x_posts.py --replies`, signed in with
 `~/.x_cookies.json`), queues the ones not yet processed by thread
 (`scripts/x_posts_to_memos.py queue`), and runs headless Claude
 (`scripts/x-posts-to-memos.prompt.md`) to create or extend stock-research
@@ -142,7 +164,9 @@ memos for the meaningful ones and merge them via a PR. Each run scrapes the
 past 7 days. Posts whose link already appears in a memo are skipped. Processed
 posts are tracked in `~/.local/state/x-posts/processed.json`; a post stays
 queued until a run records it. Log: `~/.cron-logs/x-posts-to-memos.log`. When the log says the
-cookies expired, re-paste `auth_token` and `ct0` into `~/.x_cookies.json`.
+cookies expired, re-paste `auth_token` and `ct0` into `~/.x_cookies.json` and
+run `docker restart tony-stock`. Run it by hand with
+`docker exec -u hc -e HOME=/home/hc tony-stock /home/hc/tony-stock/scripts/x-posts-to-memos.sh`.
 
 ## Weekly portfolio email
 
