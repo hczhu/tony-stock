@@ -1,4 +1,4 @@
-You are running as an unattended daily cron job on the user's machine. Sync
+You are running as an unattended daily cron job in the tony-stock container. Sync
 IBKR trades from the **Daily Trade Report** emails into the Transactions Google
 spreadsheet. Be precise and idempotent. Do NOT ask for confirmation — run to
 completion. Use the `gws` (Google Workspace CLI) for all Gmail and Sheets
@@ -19,13 +19,9 @@ assignments, which per-fill emails never announced.
 - Reading a full week every run is intentional: dedupe (step 5) makes reruns
   safe, and it recovers days a failed run missed.
 
-## 2. Extract text (via the container — the host has no PDF tools)
+## 2. Extract text
 ```
-docker exec tony-stock mkdir -p /tmp/dtr-sync
-docker cp <TMPDIR>/. tony-stock:/tmp/dtr-sync/
-docker exec tony-stock bash -c 'cd /tmp/dtr-sync && for f in *.pdf; do pdftotext -layout "$f" "${f%.pdf}.txt"; done'
-docker cp tony-stock:/tmp/dtr-sync/. <TMPDIR>/
-docker exec tony-stock rm -rf /tmp/dtr-sync
+cd <TMPDIR> && for f in *.pdf; do pdftotext -layout "$f" "${f%.pdf}.txt"; done
 ```
 
 ## 3. Parse the Trades section
@@ -94,7 +90,15 @@ Print one line: reports read (with their date range), trades added, trades
 skipped as duplicates. Then one brief, direct sentence of trading feedback on
 the new trades (per the project's convention). If a new trade reverses a
 recent trade in the same ticker (buying back what was recently sold, or
-selling what was recently bought), say so explicitly with both prices.
+selling what was recently bought), say so explicitly with both prices, even if
+the round trip was profitable.
+
+**No buying puts:** the user has a standing rule against buying put options,
+including as hedges. If a new trade opens or adds to a long put (a `-put@`
+ticker bought, not a purchase that closes a short put), lead the feedback with
+a reminder of the rule: puts lose time value and offset little of a drop, so
+trimming the long position is the cheaper, fuller hedge. Selling or closing
+existing puts needs no reminder.
 
 **Staleness check:** if the newest Daily Trade Report found is more than 3
 business days old, print a line starting `WARNING: no Daily Trade Report since`

@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Daily sync of IBKR trade-confirmation emails (Gmail label:IB-trades) into the
 # Transactions Google spreadsheet, via a headless Claude Code run.
-# Installed as a weekday 4pm local cron job (see `crontab -l`).
+# Runs in the tony-stock container as user hc: weekdays 4pm Pacific, from
+# /etc/cron.d/sync-ib-trades (tony-stock.Dockerfile).
 # Logs to ~/.cron-logs/sync-ib-trades.log.
 set -u
 
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+export DISABLE_AUTOUPDATER=1  # the image pins the Claude version
+export TZ=America/Los_Angeles  # the container runs in UTC; log and memo dates are Pacific
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PROMPT_FILE="$HERE/sync-ib-trades.prompt.md"
 LOG="$HOME/.cron-logs/sync-ib-trades.log"
@@ -26,6 +29,13 @@ TOKEN_FILE="$HOME/.config/claude/cron-oauth-token"
 if [ -r "$TOKEN_FILE" ]; then
   export CLAUDE_CODE_OAUTH_TOKEN="$(cat "$TOKEN_FILE")"
 fi
+
+# gws rewrites its token cache on every run and the sign-in is mounted
+# read-only, so give it a private copy.
+GWS_TMP="$(mktemp -d)"
+trap 'rm -rf "$GWS_TMP"' EXIT
+cp -r /run/gws-config "$GWS_TMP/gws" 2>>"$LOG" || { echo "no gws sign-in at /run/gws-config" >>"$LOG"; exit 1; }
+export GOOGLE_WORKSPACE_CLI_CONFIG_DIR="$GWS_TMP/gws"
 
 {
   echo "===== $(date '+%Y-%m-%d %H:%M:%S %Z') ====="

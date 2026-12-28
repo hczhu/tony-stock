@@ -1,4 +1,4 @@
-You are running unattended (a daily cron job) on the user's machine. Turn the
+You are running unattended (a daily cron job) in the tony-stock container. Turn the
 user's new X posts and replies into stock-research memos. Do NOT ask for
 confirmation; run to completion. The working directory is ~/tony-stock; the
 memo repo is `stock-research/`.
